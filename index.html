@@ -1,0 +1,1409 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1.0">
+  <title>LỚP HỌC CÔNG GIÁO</title>
+  <meta name="description" content="Ứng dụng lớp học Công Giáo — quản lý điểm số, điểm danh, đóng tiền và trò chuyện nội bộ.">
+  <link rel="manifest" href="/manifest.json">
+  <meta name="theme-color" content="#05071a">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta http-equiv="X-Content-Type-Options" content="nosniff">
+  <meta property="og:title" content="Lớp Học Công Giáo — Sổ điểm, điểm danh & trợ lý AI">
+  <meta property="og:description" content="Quản lý điểm số, điểm danh, đóng tiền, thông báo và trợ lý AI giáo lý cho lớp học Công Giáo.">
+  <meta property="og:type" content="website">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+  <link rel="icon" type="image/png" sizes="512x512" href="/icons/icon-512.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Lớp Học">
+
+  <!-- SỬA LỖI: Bẫy lỗi toàn cục - trì hoãn để showCustomAlert kịp định nghĩa -->
+  <script>
+    // @ts-nocheck
+    // VÁ: Vẫn log ra console để debug (không nuốt lỗi âm thầm)
+    // và match theo URL nguồn (Zalo SDK) thay vì string trong msg — an toàn hơn.
+    window.__errorQueue = [];
+    window.onerror = function(msg, url, line, col, err) {
+      var isZalo = (url && url.indexOf('zalo') !== -1) ||
+                   (msg && msg.indexOf('zaloJSV2') !== -1);
+      console.warn('[App onerror]', { msg: msg, url: url, line: line, col: col, err: err });
+      if (isZalo) return true;
+      // Xếp hàng đợi — hiển thị tuần tự, không ghi đè
+      window.__errorQueue.push({ msg: msg, line: line, url: url });
+      var flush = function() {
+        if (typeof window.showCustomAlert !== 'function' || window.__errorShowing) return;
+        var next = window.__errorQueue.shift();
+        if (!next) return;
+        window.__errorShowing = true;
+        try {
+          // BẢO MẬT: không phơi chi tiết lỗi/kỹ thuật ra người dùng cuối
+          window.showCustomAlert('HỆ THỐNG BẬN',
+            'Có sự cố nhỏ vừa xảy ra. Vui lòng thử lại hoặc tải lại ứng dụng.', '⚠️');
+        } catch(e) { console.error(e); }
+        setTimeout(function(){ window.__errorShowing = false; flush(); }, 1200);
+      };
+      // Poll nhẹ tối đa 5s cho showCustomAlert sẵn sàng (script.js load chậm không mất lỗi)
+      var tries = 0, iv = setInterval(function(){
+        tries++;
+        if (typeof window.showCustomAlert === 'function' || tries > 50) {
+          clearInterval(iv); flush();
+        }
+      }, 100);
+      return false;
+    };
+    window.addEventListener('unhandledrejection', function(ev){
+      console.warn('[App unhandledrejection]', ev.reason);
+    });
+  </script>
+
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+  <!-- Firebase SDK 13.5.1 (compat) — giữ nguyên API cũ để script.js chạy không cần sửa -->
+  <script src="https://www.gstatic.com/firebasejs/13.5.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/13.5.1/firebase-database-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/13.5.1/firebase-auth-compat.js"></script>
+  <!-- html5-qrcode và xlsx được tải khi cần trong script.js (giảm dung lượng lúc mở app) -->
+</head>
+<body>
+
+<!-- TOAST MẠNG -->
+<div id="network-toast" class="hidden" style="position:fixed;top:20px;left:50%;transform:translateX(-50%);padding:10px 20px;border-radius:20px;color:white;font-weight:bold;z-index:99999;box-shadow:0 5px 15px rgba(0,0,0,0.2);transition:0.3s;"></div>
+
+<!-- SPLASH SCREEN — Banking-grade boot -->
+<div id="splash-screen" class="splash-root" role="status" aria-live="polite">
+  <div class="splash-aurora" aria-hidden="true"></div>
+  <div class="splash-stars" aria-hidden="true"></div>
+  <div class="splash-stage">
+    <div class="splash-logo-wrap">
+      <svg class="splash-ring" viewBox="0 0 120 120" aria-hidden="true">
+        <defs>
+          <linearGradient id="splashRingGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#7fdcff"/>
+            <stop offset="50%" stop-color="#4d8bff"/>
+            <stop offset="100%" stop-color="#b57bff"/>
+          </linearGradient>
+        </defs>
+        <circle class="splash-ring-track" cx="60" cy="60" r="52"/>
+        <circle class="splash-ring-fill"  cx="60" cy="60" r="52"/>
+      </svg>
+      <div class="splash-logo-halo" aria-hidden="true"></div>
+      <img id="custom-splash-img" class="splash-logo" alt="" src="/icons/icon-512.png">
+    </div>
+    <p id="splash-status" class="splash-status"><span id="splash-status-text">Đang tải dữ liệu</span><span class="splash-dots" aria-hidden="true"><i>.</i><i>.</i><i>.</i></span></p>
+    <div class="splash-progress"><div id="splash-progress-bar" class="splash-progress-bar"></div></div>
+    <p id="splash-percent" class="splash-percent">0%</p>
+  </div>
+  <p class="splash-footer">Bảo mật &amp; đồng bộ dữ liệu theo thời gian thực</p>
+  <script>
+// @ts-nocheck
+    (function(){
+      var savedSplashLogo = localStorage.getItem('savedSplashLogo');
+      if (savedSplashLogo) {
+        var _si = document.getElementById('custom-splash-img');
+        if (_si) _si.src = savedSplashLogo;
+      }
+      var bar   = document.getElementById('splash-progress-bar');
+      var pct   = document.getElementById('splash-percent');
+      var stat  = document.getElementById('splash-status-text');
+      var ring  = document.querySelector('.splash-ring-fill');
+      var CIRC  = 2 * Math.PI * 52;
+      if (ring) { ring.style.strokeDasharray = CIRC.toFixed(2); ring.style.strokeDashoffset = CIRC.toFixed(2); }
+
+      // ===== SPLASH THẬT — mỗi bước tương ứng với 1 sự kiện thực tế =====
+      // Public API: window.splashStage(id, text?)  hoặc  window.splashStage(percent, text)
+      var STAGES = {
+        'boot':        { at: 5,   text: 'Đang tải dữ liệu' },
+        'scripts':     { at: 15,  text: 'Đang tải dữ liệu' },
+        'firebase':    { at: 28,  text: 'Đang tải dữ liệu' },
+        'db':          { at: 42,  text: 'Đang tải dữ liệu' },
+        'config':      { at: 60,  text: 'Đang tải dữ liệu' },
+        'users':       { at: 92,  text: 'Đang tải dữ liệu học sinh, giáo viên, admin' },
+        'rules':       { at: 96,  text: 'Đang tải dữ liệu' },
+        'ready':       { at: 98,  text: 'Đang tải dữ liệu' },
+        'done':        { at: 100, text: 'Hoàn tất' }
+      };
+      var progress = 1, target = 5, done = false, lastStageAt = 0, lastText = '';
+      function setText(t){ if (t && t !== lastText) { lastText = t; stat.textContent = String(t).replace(/[.\u2026]+\s*$/,''); } }
+      function render(){
+        // Tiến bộ mượt về target, nhưng tối thiểu +0.35/khung để cảm giác đếm 1→100
+        var diff = target - progress;
+        var step = Math.max(diff * 0.12, diff > 0.2 ? 0.35 : 0);
+        progress += step;
+        if (progress > target) progress = target;
+        var p = Math.min(100, Math.max(0, progress));
+        if (bar)  bar.style.width = p.toFixed(1) + '%';
+        if (ring) ring.style.strokeDashoffset = (CIRC * (1 - p/100)).toFixed(2);
+        if (pct)  pct.textContent = Math.max(1, Math.round(p)) + '%';
+        if (!(done && progress >= 99.9)) requestAnimationFrame(render);
+        else finish();
+      }
+      requestAnimationFrame(render);
+
+      window.splashStage = function(idOrPct, text){
+        if (done) return;
+        var at;
+        if (typeof idOrPct === 'number') { at = idOrPct; }
+        else if (STAGES[idOrPct]) { at = STAGES[idOrPct].at; if (!text) text = STAGES[idOrPct].text; }
+        else return;
+        if (at > lastStageAt) lastStageAt = at;
+        if (at > target) target = Math.min(100, at);
+        if (text) setText(text);
+      };
+
+      // Fallback: chờ tiến trình chậm thì bò nhẹ trong khung của stage cuối cùng đã đạt
+      var creep = setInterval(function(){
+        if (done) { clearInterval(creep); return; }
+        var cap = Math.max(4, lastStageAt - 2);
+        if (window.firebase && cap < STAGES.firebase.at - 4) cap = STAGES.firebase.at - 4;
+        if (window.db       && cap < STAGES.db.at       - 4) cap = STAGES.db.at       - 4;
+        if (target < cap)   target = Math.min(cap, target + (cap - target) * 0.05 + 0.2);
+      }, 140);
+
+      function finish(){
+        var el = document.getElementById('splash-screen');
+        if (!el || el.__hidden) return;
+        el.__hidden = true;
+        el.classList.add('splash-out');
+        setTimeout(function(){
+          el.style.setProperty('display','none','important');
+          try { if (window.__splashObserver) window.__splashObserver.disconnect(); } catch(_){}
+        }, 620);
+      }
+
+      var el = document.getElementById('splash-screen');
+      function markReady(){
+        if (done) return;
+        done = true;
+        window.splashStage('done');
+        target = 100;
+      }
+      window.splashDone = markReady;
+
+      // Observer CHỈ hoạt động trước khi finish() thật sự chạy xong.
+      // Sau khi splash đã ẩn (__hidden=true), không được "kéo" nó hiện lại nữa
+      // — chính điều này gây ra màn hình đen/trắng che main-screen sau đăng nhập.
+      window.__splashObserver = new MutationObserver(function(muts){
+        if (el.__hidden) { try { window.__splashObserver.disconnect(); } catch(_){} return; }
+        for (var i=0;i<muts.length;i++){
+          var m = muts[i];
+          if (m.attributeName === 'style' || m.attributeName === 'class') {
+            var s = getComputedStyle(el);
+            if (s.display === 'none' || el.classList.contains('hidden')) {
+              el.style.display = '';
+              el.classList.remove('hidden');
+              markReady();
+            }
+          }
+        }
+      });
+      window.__splashObserver.observe(el, { attributes: true, attributeFilter: ['style','class'] });
+
+      // Timeout an toàn: nếu 15s không xong thì vẫn cho vào
+      setTimeout(markReady, 15000);
+
+      // Bước khởi động sớm nhất — ngay khi splash render
+      window.splashStage('boot');
+
+      // Bắt sự kiện thư viện đã nạp
+      function whenLibsReady(){
+        if (window.firebase) { window.splashStage('scripts'); }
+        else setTimeout(whenLibsReady, 60);
+      }
+      whenLibsReady();
+
+      window.addEventListener('offline', function(){ if (!done) setText('Mất kết nối — đang thử lại…'); });
+      window.addEventListener('online',  function(){ if (!done) setText('Đã có mạng — tiếp tục tải…'); });
+    })();
+  </script>
+</div>
+
+<!-- MÀN HÌNH BẢO TRÌ -->
+<div id="maintenance-screen" class="full-screen flex-center hidden" style="position:fixed;inset:0;background:var(--bg);z-index:99998;text-align:center;padding:20px;">
+  <div onclick="window.revealMaintenancePin()" style="position:absolute;top:0;left:0;width:60px;height:60px;cursor:default;opacity:0;z-index:100001;"></div>
+  <div class="fade-in">
+    <i class="fas fa-tools" style="font-size:70px;color:var(--pink);margin-bottom:20px;"></i>
+    <h1 class="title-pink" style="font-size:26px;">LỚP HỌC CÔNG GIÁO</h1>
+    <div id="maintenance-text-display" style="font-size:16px;margin-top:15px;line-height:1.6;color:var(--text-light);white-space:pre-wrap;background:var(--soft);padding:20px;border-radius:15px;border:1px dashed var(--pink);"></div>
+    <div id="maintenance-pin-zone" class="hidden" style="margin-top:30px;border-top:1px solid var(--border);padding-top:20px;">
+      <p style="font-size:12px;margin-bottom:10px;color:var(--pink);font-weight:bold;">LỐI VÀO CỦA BOSS</p>
+      <input type="password" id="maintenance-pin-input" placeholder="Nhập PIN" style="width:180px;text-align:center;border:2px solid var(--pink);">
+      <button class="btn-royal" onclick="window.verifyMaintenancePin()" style="width:auto;padding:10px 25px;">XÁC NHẬN</button>
+    </div>
+  </div>
+</div>
+
+<!-- INTRO OVERLAY -->
+<div id="intro-overlay" class="hidden"><img id="intro-img"></div>
+
+<!-- MÀN HÌNH ĐĂNG NHẬP -->
+<div id="login-screen" class="full-screen flex-center hidden">
+  <div class="login-box shadow-lux fade-in secure-box">
+    <div class="secure-scanline" aria-hidden="true"></div>
+
+    <!-- BANNER BẢO MẬT -->
+    <div class="secure-banner">
+      <span class="secure-dot" aria-hidden="true"></span>
+      <i class="fas fa-shield-alt" aria-hidden="true"></i>
+      <span>KẾT NỐI BẢO MẬT &bull;</span>
+    </div>
+
+    <div class="branding-header">
+      <img class="dynamic-logo hidden" id="main-login-logo">
+      <h1 class="logo-pink dynamic-app-name">KIM MIN LAI</h1>
+    </div>
+
+    <div class="secure-input-wrap">
+      <i class="fas fa-user" aria-hidden="true"></i>
+      <input type="text" id="username" placeholder="ID đăng nhập" autocomplete="username">
+    </div>
+    <div class="secure-input-wrap">
+      <i class="fas fa-lock" aria-hidden="true"></i>
+      <input type="password" id="password" placeholder="Mật khẩu" autocomplete="current-password" onkeypress="if(event.key==='Enter') handleLogin()">
+    </div>
+
+    <button id="login-btn" class="btn-royal" onclick="handleLogin()">VÀO HỆ THỐNG</button>
+
+<!-- TÍCH ĐỒNG Ý NỘI QUY -->
+<div class="rules-agree-row">
+  <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;" for="agree-rules">
+    <input type="checkbox" id="agree-rules" class="rules-checkbox" onchange="localStorage.setItem('rulesAgreed', this.checked)">
+    <span>Tôi đồng ý với</span>
+  </label>
+  <button type="button" class="rules-link" onclick="openRulesAgreement(event)">Nội quy</button>
+</div>
+
+
+    <div class="secure-footer">
+      <i class="fas fa-fingerprint" aria-hidden="true"></i>
+      <span> &bull; Phiên đăng nhập an toàn</span>
+    </div>
+
+    <div class="login-foot-links">
+      <button type="button" onclick="openSupportMaster()">Hỗ trợ &amp; Tra cứu</button>
+      <span aria-hidden="true">·</span>
+      <button type="button" onclick="openAdminRulesGate()"><i class="fas fa-user-shield" style="margin-right:4px;"></i>Quản trị</button>
+    </div>
+    <p style="margin-top:6px;font-size:10px;color:var(--text-light);opacity:0.6;letter-spacing:0.3px;">Bản cập nhật 1.0 beta</p>
+  </div>
+</div>
+
+<!-- MODAL NỘI QUY -->
+<div id="rules-agreement-modal" class="overlay-dark flex-center hidden" onclick="if(event.target===this) closeRulesAgreement()">
+  <div class="modal-box rules-modal">
+    <div class="rules-modal-header">
+      <i class="fas fa-scroll" aria-hidden="true"></i>
+      <h3>NỘI QUY</h3>
+    </div>
+
+    <!-- Nội dung nội quy được tải từ Firebase (config/classRules). Nếu chưa có, hiển thị mặc định. -->
+    <div class="rules-content" id="rules-content-box">
+      <p>1. Đi học đúng giờ, đầy đủ đồng phục.</p>
+      <p>2. Tôn trọng thầy cô và bạn bè.</p>
+      <p>3. Giữ trật tự trong giờ học.</p>
+      <p>4. Tham gia đầy đủ các buổi sinh hoạt lớp.</p>
+    </div>
+
+    <!-- ✍️ PHẦN KÝ TÊN: Em sửa tên ký ở dòng dưới -->
+    <div class="rules-signature">
+      <span class="rules-signature-label">Ký tên</span>
+      <span class="rules-signature-name">Anh Quân</span>
+    </div>
+
+    <button class="btn-royal" style="margin-top:15px;" onclick="agreeRulesAndClose()">TÔI ĐÃ ĐỌC &amp; ĐỒNG Ý</button>
+  </div>
+</div>
+
+<!-- MODAL ADMIN: CHỈNH NỘI QUY (LƯU LÊN FIREBASE) -->
+<div id="admin-rules-modal" class="overlay-dark flex-center hidden" onclick="if(event.target===this) closeAdminRules()">
+  <div class="modal-box rules-modal" style="max-width:520px;">
+    <div class="rules-modal-header">
+      <i class="fas fa-user-shield" aria-hidden="true"></i>
+      <h3>QUẢN TRỊ · NỘI QUY LỚP</h3>
+    </div>
+
+    <!-- Bước 1: nhập PIN admin -->
+    <div id="admin-rules-gate" style="padding:8px 4px 0;">
+      <p style="font-size:13px;color:var(--text-light);margin-bottom:10px;">
+        Nhập <b>PIN quản trị</b> Lưu ý ad đã cài chốt chặn ai nghịch sẽ bị văng
+      </p>
+      <div class="secure-input-wrap">
+        <i class="fas fa-key" aria-hidden="true"></i>
+        <input type="password" id="admin-rules-pin" placeholder="PIN quản trị" onkeypress="if(event.key==='Enter') verifyAdminRulesPin()">
+      </div>
+      <button class="btn-royal" style="margin-top:10px;" onclick="verifyAdminRulesPin()">XÁC NHẬN</button>
+    </div>
+
+    <!-- Bước 2: chỉnh sửa nội quy -->
+    <div id="admin-rules-editor" class="hidden" style="padding:8px 4px 0;">
+      <p style="font-size:12px;color:var(--text-light);margin-bottom:8px;">
+        Mỗi dòng là một điều nội quy. Số thứ tự tự động thêm khi hiển thị.
+      </p>
+      <textarea id="admin-rules-textarea" rows="10"
+        style="width:100%;padding:12px;border:2px solid var(--pink);border-radius:12px;font-family:inherit;font-size:14px;line-height:1.6;background:var(--bg);color:var(--text);resize:vertical;"
+        placeholder="Đi học đúng giờ...&#10;Tôn trọng thầy cô..."></textarea>
+
+      <div style="display:flex;gap:10px;margin-top:12px;">
+        <button class="btn-royal" style="flex:1;background:#4CAF50;" onclick="saveAdminRules()">
+          <i class="fas fa-cloud-upload-alt"></i> LƯU LÊN FIREBASE
+        </button>
+        <button class="btn-royal" style="flex:1;background:#9E9E9E;" onclick="closeAdminRules()">HUỶ</button>
+      </div>
+      <p id="admin-rules-status" style="margin-top:10px;font-size:12px;color:var(--text-light);text-align:center;"></p>
+    </div>
+  </div>
+</div>
+
+
+<!-- MÀN HÌNH CHÍNH -->
+<div id="main-screen" class="hidden main-layout fade-in">
+  <header class="top-bar">
+    <div class="header-left" style="display:flex;align-items:center;gap:10px;">
+      <img id="user-avatar" class="avt-circle">
+      <div class="boss-info">
+        <h2 id="display-name-real" style="font-size:16px;color:var(--pink);font-weight:900;"></h2>
+        <span id="display-role" class="dynamic-app-name" style="font-size:11px;color:var(--text-light);font-weight:bold;"></span>
+      </div>
+    </div>
+    <button class="menu-trigger" id="menu-trigger" aria-label="Mở menu" aria-expanded="false" aria-controls="sidebar" onclick="toggleSidebar(true)" style="background:none;border:none;font-size:24px;cursor:pointer;color:var(--pink);">
+      &#9776; <span id="main-noti-dot" class="noti-dot hidden"></span>
+    </button>
+  </header>
+
+  <main class="content-area">
+
+    <!-- TAB: HỒ SƠ -->
+    <div id="tab-myprofile" class="tab-pane hidden">
+      <h3 class="title-pink">HỒ SƠ CỦA TÔI</h3>
+      <div class="card shadow-lux fb-profile-box" style="margin:0 auto;padding-bottom:20px;">
+        <div class="fb-cover"></div>
+        <div class="fb-avatar-wrap"><img id="my-tab-avatar" class="fb-avatar"></div>
+        <div style="padding:0 20px;text-align:center;margin-top:10px;">
+          <h2 id="my-tab-name" style="color:var(--pink);margin-bottom:5px;font-weight:900;">...</h2>
+          <p id="my-tab-birthyear" style="color:#FF9800;font-weight:bold;font-size:12px;margin-bottom:5px;"></p>
+          <p id="my-tab-id" style="color:var(--text-light);font-weight:bold;font-size:13px;margin-bottom:10px;">...</p>
+          <p id="my-tab-quote" class="hidden" style="color:var(--pink);font-size:13px;font-weight:bold;font-style:italic;margin-bottom:10px;word-break:break-word;"></p>
+          <p id="my-tab-bio" style="color:var(--text);font-size:13px;margin-bottom:15px;padding:10px;background:var(--bg);border-radius:10px;word-break:break-word;">...</p>
+          <div id="my-tab-cohort" class="hidden" style="background:var(--soft);padding:5px 15px;border-radius:20px;font-size:12px;font-weight:bold;color:var(--pink);margin-bottom:20px;"></div>
+          <button class="btn-royal anim-pulse" style="background:#9C27B0;" onclick="openSelfEdit()">SỬA HỒ SƠ</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB: KẾT NỐI -->
+    <div id="tab-connect" class="tab-pane hidden">
+      <h3 class="title-pink" style="text-align:center;">KẾT NỐI BẠN BÈ</h3>
+      <div class="search-bar-wrap mb-15">
+        <input type="text" id="connect-search-id" placeholder="Nhập ID bạn bè..." onkeypress="if(event.key==='Enter') searchConnectUser()">
+        <button onclick="searchConnectUser()">TÌM</button>
+      </div>
+      <div class="qr-bank-card shadow-lux mb-15">
+        <img id="my-bank-avt" class="qr-bank-avt" alt="Ảnh đại diện">
+        <div id="my-bank-name" class="qr-bank-name">
+          <div class="skeleton-box" style="height:20px;width:120px;border-radius:5px;display:inline-block;"></div>
+        </div>
+        <div id="my-bank-id" class="qr-bank-id"></div>
+        <div class="qr-bank-body"><img id="connect-my-qr" class="qr-code-img"></div>
+        <div class="qr-bank-footer">
+          <button class="btn-royal" style="background:rgba(255,255,255,0.2);padding:12px;width:48%;border:1px solid rgba(255,255,255,0.5);" onclick="copyMyLink()">COPY LINK</button>
+          <button class="btn-royal anim-pulse" style="background:#00e676;padding:12px;width:48%;color:#111;box-shadow:0 0 15px rgba(0,230,118,0.5);" onclick="startQRScanner()">QUÉT MÃ</button>
+        </div>
+      </div>
+<!-- Scanner đã chuyển sang lớp phủ toàn màn hình #qr-fullscreen-scanner -->
+      <div id="friend-requests-zone" class="card shadow-lux mb-15 hidden" style="border-left:4px solid #FF9800;padding:15px;">
+        <h4 style="color:#FF9800;margin-bottom:10px;">Lời mời kết bạn</h4>
+        <div id="friend-requests-list" style="display:flex;flex-direction:column;gap:8px;"></div>
+      </div>
+      <div class="card shadow-lux">
+        <h4 style="color:var(--pink);margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;">
+          <span>Danh bạ</span>
+          <span id="friend-count-badge" style="background:var(--soft);color:var(--pink);font-size:12px;padding:3px 8px;border-radius:10px;">0</span>
+        </h4>
+        <div id="my-friends-list" class="tt-list"></div>
+      </div>
+    </div>
+
+    <!-- TAB: SỔ ĐIỂM -->
+    <div id="tab-manage" class="tab-pane hidden">
+      <h3 class="title-pink">SỔ ĐIỂM TỔNG HỢP</h3>
+      <div class="grade-toolbar">
+        <input type="text" id="grade-search" class="grade-search" placeholder="🔍 Tìm học sinh theo tên hoặc ID..." oninput="window.filterMasterGrades()">
+        <button id="btn-export-excel" class="btn-royal grade-export" onclick="exportExcel()">XUẤT EXCEL</button>
+      </div>
+      <div class="table-frame scroll-x shadow-lux">
+        <table class="master-table grade-table">
+          <thead>
+            <tr>
+              <th class="sticky-col" rowspan="2">HỌC SINH</th>
+              <th colspan="5" class="th-hk1">HỌC KÌ 1</th>
+              <th colspan="5" class="th-hk2">HỌC KÌ 2</th>
+              <th rowspan="2" class="th-year">CẢ NĂM</th>
+            </tr>
+            <tr>
+              <th class="th-hk1">Miệng</th><th class="th-hk1">15p</th><th class="th-hk1">1 tiết</th><th class="th-hk1">Thi</th><th class="th-hk1">TB</th>
+              <th class="th-hk2">Miệng</th><th class="th-hk2">15p</th><th class="th-hk2">1 tiết</th><th class="th-hk2">Thi</th><th class="th-hk2">TB</th>
+            </tr>
+          </thead>
+          <tbody id="master-grade-body"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- TAB: ĐÓNG TIỀN -->
+    <div id="tab-payments" class="tab-pane hidden">
+      <h3 class="title-pink">ĐÓNG TIỀN HỌC SINH</h3>
+
+      <!-- Card thống kê -->
+      <div class="pay-stats card shadow-lux">
+        <div class="pay-stats-row">
+          <div class="pay-stat"><span class="pay-stat-num" id="pay-total">0</span><span class="pay-stat-lbl">Tổng HS</span></div>
+          <div class="pay-stat pay-stat-paid"><span class="pay-stat-num" id="pay-paid">0</span><span class="pay-stat-lbl">Đã đóng</span></div>
+          <div class="pay-stat pay-stat-unpaid"><span class="pay-stat-num" id="pay-unpaid">0</span><span class="pay-stat-lbl">Chưa đóng</span></div>
+        </div>
+        <div class="pay-progress"><div class="pay-progress-bar" id="pay-progress-bar" style="width:0%"></div></div>
+        <div class="pay-progress-lbl" id="pay-progress-lbl">0%</div>
+      </div>
+
+      <!-- Tìm kiếm + Filter -->
+      <div class="pay-toolbar">
+        <input type="text" id="pay-search" class="pay-search" placeholder="🔍 Tìm học sinh theo tên hoặc ID..." oninput="window.filterPayments()">
+        <div class="pay-filters">
+          <button class="pay-chip active" data-filter="all" onclick="window.setPayFilter('all')">Tất cả</button>
+          <button class="pay-chip" data-filter="paid" onclick="window.setPayFilter('paid')">✓ Đã đóng</button>
+          <button class="pay-chip" data-filter="unpaid" onclick="window.setPayFilter('unpaid')">⏳ Chưa đóng</button>
+        </div>
+      </div>
+
+      <p class="payment-help">Bấm nút để chuyển trạng thái đóng tiền cho học sinh.</p>
+      <div id="payment-student-list" class="payment-list" aria-live="polite">
+        <div class="card skeleton-box" style="height:90px;"></div>
+      </div>
+
+      <!-- Toast hoàn tác -->
+      <div id="pay-undo-toast" class="pay-undo-toast hidden" role="status" aria-live="assertive">
+        <span id="pay-undo-msg">Đã lưu</span>
+        <button class="pay-undo-btn" onclick="window.undoPayment()">HOÀN TÁC</button>
+      </div>
+    </div>
+
+    <!-- TAB: THEO DÕI -->
+    <div id="tab-tracking" class="tab-pane hidden">
+      <h3 class="title-pink">THEO DÕI HOẠT ĐỘNG</h3>
+      <div class="card shadow-lux scroll-x mb-15" style="max-height:340px; overflow:auto;">
+        <table class="master-table">
+          <thead><tr><th>Tên</th><th>Role</th><th>Status</th><th>Vào</th><th>Ra</th></tr></thead>
+          <tbody id="tracking-body"></tbody>
+        </table>
+      </div>
+      <div id="title-grade-logs" style="display:none;align-items:center;justify-content:space-between;margin-bottom:10px;">
+        <h3 class="title-pink" style="margin:0;">LỊCH SỬ SỬA ĐIỂM</h3>
+        <button class="btn-royal" onclick="window.clearGradeLogs()" style="width:auto;padding:8px 15px;background:#dc3545;font-size:12px;border-radius:10px;">DỌN SẠCH</button>
+      </div>
+      <div class="card shadow-lux scroll-x mb-15" id="card-grade-logs" style="display:none;border:2px dashed #9C27B0;background:var(--soft);">
+        <table class="master-table">
+          <thead><tr><th>Thời gian</th><th>Người sửa</th><th>Học sinh</th><th>Kỳ</th></tr></thead>
+          <tbody id="grade-logs-body"></tbody>
+        </table>
+      </div>
+      <!-- NHẬT KÝ HỎI ĐÁP AI (nhỏ gọn, có tìm kiếm) -->
+      <h3 class="title-pink">🤖 HỎI ĐÁP AI</h3>
+      <div class="card shadow-lux mb-15" id="ai-log-card" style="border:2px dashed #7b3fe4;background:var(--soft);padding:14px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;">
+          <span style="font-size:12px;color:var(--text-light);font-weight:bold;">Học sinh hỏi gì với trợ lý AI</span>
+          <button class="btn-royal" style="width:auto;padding:6px 12px;font-size:11px;border-radius:10px;background:#7b3fe4;" onclick="window.clearAiChatLogs()">DỌN</button>
+        </div>
+        <input type="text" id="ai-log-search" placeholder="🔍 Tìm tên / câu hỏi / câu trả lời (không dấu cũng được)..." oninput="window.filterAiChatLogs()" style="margin-bottom:8px;padding:9px 14px;border-radius:18px;font-size:13px;border:1px solid #7b3fe4;background:var(--bg);color:var(--text);">
+        <div style="display:flex;gap:5px;margin-bottom:8px;flex-wrap:wrap;">
+          <button class="ai-log-chip active" data-f="all" onclick="window.setAiLogFilter('all')">Tất cả</button>
+          <button class="ai-log-chip" data-f="today" onclick="window.setAiLogFilter('today')">Hôm nay</button>
+          <button class="ai-log-chip" data-f="week" onclick="window.setAiLogFilter('week')">7 ngày</button>
+        </div>
+        <div id="ai-log-count" style="font-size:11px;color:var(--text-light);margin-bottom:6px;"></div>
+        <div id="ai-chat-log-list" style="max-height:280px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;">
+          <div class="skeleton-box" style="height:44px;border-radius:10px;"></div>
+        </div>
+      </div>
+
+      <h3 class="title-pink">HỘP THƯ YÊU CẦU</h3>
+      <div class="card shadow-lux" style="border:2px dashed #FF9800;background:var(--soft);">
+        <div id="admin-inbox-list" style="display:flex;flex-direction:column;gap:10px;max-height:400px;overflow-y:auto;">
+          <div class="skeleton-box" style="height:100px;width:100%;border-radius:10px;"></div>
+          <div class="skeleton-box" style="height:100px;width:100%;border-radius:10px;"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB: THÔNG BÁO (ẨN DANH NGƯỜI ĐĂNG) -->
+    <div id="tab-rules" class="tab-pane hidden">
+      <div class="ann-shell">
+        <div class="ann-head">
+          <div>
+            <div class="ann-head-title">🔔 THÔNG BÁO</div>
+            <div class="ann-head-sub">Tin chính thức từ ban quản trị lớp</div>
+          </div>
+        </div>
+
+        <!-- Nhân viên: nút mở khung soạn cho gọn -->
+        <button id="ann-open-composer" class="btn-royal hidden" style="width:auto;padding:10px 18px;font-size:13px;border-radius:14px;margin-bottom:10px;background:var(--pink);" onclick="window.toggleAnnComposer()">＋ Đăng thông báo</button>
+
+        <div id="rules-editor-zone" class="ann-composer hidden">
+          <textarea id="rules-input" rows="3" placeholder="Nhập nội dung thông báo..."></textarea>
+          <div class="ann-composer-row">
+            <select id="announce-target" aria-label="Ai được xem thông báo"></select>
+            <select id="announce-kind" aria-label="Loại thông báo" style="flex:0 0 auto; max-width:140px;">
+              <option value="info">📢 Thông báo</option>
+              <option value="warn">⚠️ Cảnh cáo</option>
+            </select>
+          </div>
+          <div class="ann-composer-row">
+            <button type="button" class="btn-royal" style="flex:1;" onclick="window.saveAnnouncement()">ĐĂNG</button>
+            <button type="button" class="btn-text" style="flex:0 0 auto;width:auto;padding:0 16px;" onclick="window.toggleAnnComposer(false)">ĐÓNG</button>
+          </div>
+          <div class="ann-composer-foot">
+            <p id="rules-editor-hint"></p>
+            <span id="ann-counter">0/2000</span>
+          </div>
+        </div>
+
+        <div id="rules-readonly-note" class="ann-readonly hidden">
+          👀 Chỉ xem thông báo.
+        </div>
+
+        <div id="rules-display" class="ann-list"></div>
+      </div>
+    </div>
+
+    <!-- TAB: AI -->
+    <div id="tab-ai" class="tab-pane hidden">
+      <div class="ai-shell">
+        <div class="ai-head">
+          <div class="ai-head-left">
+            <span class="ai-dot" aria-hidden="true"></span>
+            <div>
+              <div class="ai-head-title">TRỢ LÝ AI</div>
+              <div class="ai-head-sub" id="ai-head-sub">Đang kết nối…</div>
+            </div>
+          </div>
+        </div>
+        <div id="ai-embed-area" class="ai-embed-area">
+          <div class="ai-note">Đang tải trợ lý AI…</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB: CHAT -->
+    <div id="tab-chat" class="tab-pane hidden">
+      <h3 class="title-pink">GÓC CHÉM GIÓ</h3>
+      <div style="display:flex;gap:5px;margin-bottom:10px;">
+        <button id="btn-chat-global" class="btn-royal" style="flex:1;background:var(--pink);padding:10px;font-size:12px;" onclick="openChatChannel('global')">CHÉM GIÓ</button>
+        <button id="btn-chat-private" class="btn-royal" style="flex:1;background:var(--border);color:var(--text);padding:10px;font-size:12px;position:relative;" onclick="openChatChannel('private')">RIÊNG <span id="private-noti-dot" class="noti-dot hidden" style="position:absolute;top:2px;right:2px;"></span></button>
+      </div>
+      <button id="btn-chat-spy" class="btn-royal hidden" style="width:100%;background:var(--border);color:#dc3545;padding:10px;font-size:12px;margin-bottom:10px;border:1px dashed #dc3545;" onclick="openChatChannel('spy')">🕵️ ĐỌC ẨN (ADMIN)</button>
+
+      <!-- CHAT CHUNG -->
+      <div id="chat-global-zone">
+        <div class="card shadow-lux" style="height:400px;display:flex;flex-direction:column;">
+          <div id="global-chat-box" style="flex:1;overflow-y:auto;padding:10px;background:var(--bg);border-radius:10px;margin-bottom:10px;display:flex;flex-direction:column;gap:8px;">
+            <div class="skeleton-box" style="height:60px;width:65%;align-self:flex-start;border-radius:20px;"></div>
+            <div class="skeleton-box" style="height:50px;width:50%;align-self:flex-end;border-radius:20px;"></div>
+            <div class="skeleton-box" style="height:80px;width:75%;align-self:flex-start;border-radius:20px;"></div>
+          </div>
+          <div id="global-typing-indicator" class="hidden" style="font-size:11px;color:#888;margin-bottom:5px;font-style:italic;"></div>
+          <div style="display:flex;gap:5px;align-items:center;">
+            <button class="btn-royal" style="width:40px;height:40px;background:transparent;color:var(--pink);font-size:20px;padding:0;border:none;" onclick="triggerChatImage('global')"><i class="fas fa-image"></i></button>
+            <input type="text" id="global-chat-input" maxlength="500" placeholder="Nhắn vào làng..." style="flex:1;border-radius:20px;padding:10px;outline:none;background:var(--bg);color:var(--text);border:1px solid var(--border);" oninput="onChatInput('global')" onkeypress="if(event.key==='Enter') sendGlobalChat()">
+            <button class="btn-royal" style="border-radius:50%;width:40px;height:40px;padding:0;display:flex;justify-content:center;align-items:center;" onclick="sendGlobalChat()"><i class="fas fa-paper-plane"></i></button>
+          </div>
+        </div>
+      </div>
+
+      <!-- CHAT RIÊNG -->
+      <div id="chat-private-zone" class="hidden">
+        <div id="private-search-view" style="background:var(--card);border-radius:15px;overflow:hidden;padding-bottom:10px;">
+          <div id="tt-online-zone" class="tt-top-scroll"></div>
+          <div id="recent-chat-list" class="tt-list"></div>
+        </div>
+        <div id="private-chat-area" class="card shadow-lux hidden" style="height:420px;display:flex;flex-direction:column;position:relative;">
+          <div style="display:flex;align-items:center;border-bottom:1px solid var(--border);padding-bottom:5px;margin-bottom:10px;">
+            <button onclick="closePrivateChat()" style="background:transparent;border:none;font-size:20px;cursor:pointer;margin-right:10px;color:var(--text);">&#8617;</button>
+            <h4 id="private-chat-title" style="color:var(--pink);flex:1;font-size:14px;margin:0;">...</h4>
+            <button id="nickname-chat-btn" class="nickname-button" onclick="window.promptCurrentNickname()" aria-label="Đặt biệt danh">Đổi tên</button>
+          </div>
+          <div id="stranger-message-notice" class="stranger-notice hidden" role="status"></div>
+          <div id="private-chat-box" style="flex:1;overflow-y:auto;padding:10px;background:var(--bg);border-radius:10px;margin-bottom:10px;display:flex;flex-direction:column;gap:8px;"></div>
+          <div id="private-typing-indicator" class="hidden" style="font-size:11px;color:#888;margin-bottom:5px;font-style:italic;"></div>
+          <div id="private-chat-input-zone" style="display:flex;gap:5px;align-items:center;">
+            <button class="btn-royal" style="width:40px;height:40px;background:transparent;color:#ff0050;font-size:20px;padding:0;border:none;" onclick="triggerChatImage('private')"><i class="fas fa-image"></i></button>
+            <input type="text" id="private-chat-input" maxlength="500" placeholder="Gửi tin nhắn..." style="flex:1;border-radius:20px;padding:10px;outline:none;background:var(--bg);color:var(--text);border:1px solid var(--border);" oninput="onChatInput('private')" onkeypress="if(event.key==='Enter') sendPrivateChat()">
+            <button class="btn-royal" style="border-radius:50%;width:40px;height:40px;padding:0;display:flex;justify-content:center;align-items:center;background:#ff0050;" onclick="sendPrivateChat()"><i class="fas fa-paper-plane"></i></button>
+          </div>
+        </div>
+      </div>
+
+      <div id="admin-spy-zone" class="card shadow-lux hidden" style="margin-top:15px;border:2px dashed #dc3545;background:var(--soft);">
+        <h4 style="color:#dc3545;margin-bottom:5px;">TRUNG TÂM GIÁM SÁT</h4>
+        <input type="text" id="spy-search" placeholder="Lọc..." style="padding:10px;border-radius:10px;border:1px solid #dc3545;width:100%;background:var(--bg);color:var(--text);" onkeyup="filterAdminSpy(this)">
+        <div id="admin-convo-list" style="max-height:300px;overflow-y:auto;margin-top:10px;display:flex;flex-direction:column;gap:5px;"></div>
+      </div>
+    </div>
+
+    <!-- TAB: TÀI KHOẢN -->
+    <div id="tab-users" class="tab-pane hidden">
+      <h3 class="title-pink">TÀI KHOẢN</h3>
+
+      <!-- CẤP ẢNH (gộp vào Tài khoản) -->
+      <div class="card shadow-lux mb-15" id="acc-grant-avatar-card">
+        <h4 style="color:var(--pink);margin-bottom:10px;">CẤP ẢNH ĐẠI DIỆN</h4>
+        <div style="text-align:center;">
+        
+        <input type="text" id="avatar-target-id" placeholder="ID nhận ảnh">
+        <label class="btn-royal" style="cursor:pointer;background:#ff85c1;display:block;margin:15px 0;">
+          CHỌN ẢNH<input type="file" id="grant-file" class="hidden" accept="image/*" onchange="previewGrantImg(this)">
+        </label>
+        <img id="grant-preview-img" class="hidden" style="width:100px;height:100px;border-radius:50%;margin:0 auto 15px;object-fit:cover;border:3px solid var(--pink);">
+        <button class="btn-royal" onclick="grantAvatar()">LƯU</button>
+        </div>
+      </div>
+
+
+      <!-- Thống kê nhanh -->
+      <div class="card shadow-lux mb-15" id="acc-stats-card">
+        <div style="display:flex;text-align:center;">
+          <div style="flex:1;"><div id="acc-stat-total" style="font-size:22px;font-weight:900;color:var(--pink);">0</div><div style="font-size:11px;color:var(--text-light);font-weight:bold;">Tổng</div></div>
+          <div style="flex:1;"><div id="acc-stat-staff" style="font-size:22px;font-weight:900;color:#1877F2;">0</div><div style="font-size:11px;color:var(--text-light);font-weight:bold;">GV / QL</div></div>
+          <div style="flex:1;"><div id="acc-stat-hs" style="font-size:22px;font-weight:900;color:#4CAF50;">0</div><div style="font-size:11px;color:var(--text-light);font-weight:bold;">Học sinh</div></div>
+          <div style="flex:1;"><div id="acc-stat-locked" style="font-size:22px;font-weight:900;color:#FF9800;">0</div><div style="font-size:11px;color:var(--text-light);font-weight:bold;">Đang khoá</div></div>
+        </div>
+      </div>
+
+      <!-- Tạo tài khoản -->
+      <div class="card shadow-lux mb-15 hidden" id="acc-create-card">
+        <h4 style="color:var(--pink);margin-bottom:10px;">TẠO TÀI KHOẢN MỚI</h4>
+        <input type="text" id="new-id" placeholder="ID mới (không dấu, không khoảng trắng)">
+        <input type="text" id="new-name" placeholder="Tên thật">
+        <input type="password" id="new-pass" placeholder="Mật khẩu (tối thiểu 6 ký tự)">
+        <select id="new-role" style="background:var(--bg);color:var(--text);"></select>
+        <button class="btn-royal" onclick="window.createNewUser()">TẠO TÀI KHOẢN</button>
+      </div>
+
+      <!-- Tìm kiếm + lọc -->
+      <input type="text" id="search-user" placeholder="🔍 Tìm theo ID hoặc tên..." oninput="window.searchStudent()" style="margin-bottom:10px;width:100%;padding:12px;border-radius:12px;border:1px solid var(--pink);outline:none;background:var(--bg);color:var(--text);">
+      <div id="acc-filter-bar" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:15px;">
+        <button class="acc-chip" data-filter="all" onclick="window.setAccountFilter('all')">Tất cả</button>
+        <button class="acc-chip" data-filter="ql" onclick="window.setAccountFilter('ql')">Quản lý</button>
+        <button class="acc-chip" data-filter="gv" onclick="window.setAccountFilter('gv')">Giáo viên</button>
+        <button class="acc-chip" data-filter="hs" onclick="window.setAccountFilter('hs')">Học sinh</button>
+        <button class="acc-chip" data-filter="cuu_hs" onclick="window.setAccountFilter('cuu_hs')">Cựu HS</button>
+        <button class="acc-chip" data-filter="locked" onclick="window.setAccountFilter('locked')">🔒 Đang khoá</button>
+      </div>
+
+      <div class="card shadow-lux mb-15">
+        <h4 style="color:#1877F2;margin-bottom:10px;">QUẢN LÝ &amp; GIÁO VIÊN</h4>
+        <div id="acc-list-staff" style="display:flex;flex-direction:column;gap:10px;"></div>
+      </div>
+      <div class="card shadow-lux mb-15">
+        <h4 style="color:#4CAF50;margin-bottom:10px;">HỌC SINH</h4>
+        <div id="acc-list-student" style="display:flex;flex-direction:column;gap:10px;"></div>
+      </div>
+
+      <!-- Nhật ký khoá tài khoản (Admin / QL) -->
+      <div class="card shadow-lux mb-15 hidden" id="acc-lock-log-card" style="border:2px dashed #FF9800;background:var(--soft);">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:10px;">
+          <h4 style="color:#FF9800;margin:0;">NHẬT KÝ KHOÁ TÀI KHOẢN</h4>
+          <button class="btn-royal" onclick="window.clearLockLogs()" style="width:auto;padding:8px 14px;font-size:12px;border-radius:10px;background:#dc3545;">DỌN SẠCH</button>
+        </div>
+        <div id="acc-lock-log-list" style="display:flex;flex-direction:column;gap:8px;max-height:340px;overflow-y:auto;"></div>
+      </div>
+
+      <!-- Hai bảng cũ giữ lại ẩn để tương thích mã cũ -->
+      <table class="hidden"><tbody id="list-gv"></tbody></table>
+      <table class="hidden"><tbody id="list-hs"></tbody></table>
+    </div>
+
+    <!-- TAB: GIAO DIỆN -->
+    <div id="tab-branding" class="tab-pane hidden">
+      <h3 class="title-pink">GIAO DIỆN</h3>
+      <div class="card shadow-lux">
+        <h4 style="color:var(--pink);margin-bottom:10px;">APP ĐĂNG NHẬP</h4>
+        <input type="text" id="brand-name-input" placeholder="Tên ứng dụng">
+        <label class="btn-royal" style="cursor:pointer;background:#ff85c1;display:block;margin:10px 0;">
+          ĐỔI LOGO<input type="file" id="brand-logo-file" class="hidden" accept="image/*" onchange="previewBrandLogo(this)">
+        </label>
+        <img id="brand-preview-logo" class="hidden" style="max-width:120px;border-radius:15px;border:2px dashed var(--pink);margin:10px auto;">
+        <hr style="margin:20px 0;border:1px solid var(--border);">
+        <h4 style="color:var(--pink);margin-bottom:10px;">MÀN HÌNH CHỜ</h4>
+        <label class="btn-royal" style="cursor:pointer;background:#4CAF50;display:block;margin:10px 0;">
+          ĐỔI ẢNH CHỜ<input type="file" id="splash-logo-file" class="hidden" accept="image/*" onchange="previewSplashLogo(this)">
+        </label>
+        <img id="splash-preview-logo" class="hidden" style="max-width:80px;border-radius:50%;border:2px dashed #4CAF50;margin:10px auto;">
+        <button class="btn-royal" onclick="saveBranding()" style="margin-top:20px;">LƯU TẤT CẢ</button>
+      </div>
+    </div>
+
+    <!-- TAB: KẾT QUẢ CÁ NHÂN -->
+    <div id="tab-personal" class="tab-pane hidden">
+      <div class="card shadow-lux">
+        <h3 class="title-pink">KẾT QUẢ CÁ NHÂN</h3>
+        <div id="personal-grades-ui"></div>
+      </div>
+    </div>
+
+    <!-- TAB: ĐIỂM DANH -->
+    <div id="tab-attendance" class="tab-pane hidden fade-in">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:15px;">
+        <h3 class="title-pink" style="margin:0;">ĐIỂM DANH LỚP</h3>
+        <div style="display:flex;gap:5px;">
+          <button class="btn-royal" style="width:auto;padding:8px 12px;background:#1877F2;font-size:12px;border-radius:12px;" onclick="window.openAttendanceStats()">THỐNG KÊ</button>
+          <button id="btn-add-week" class="btn-royal hidden" style="width:auto;padding:8px 12px;background:#4CAF50;font-size:12px;border-radius:12px;" onclick="window.createNewWeek()">THÊM TUẦN</button>
+        </div>
+      </div>
+      <div id="attendance-week-list" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:10px;margin-bottom:20px;"></div>
+      <div id="attendance-detail-zone" class="hidden">
+        <div class="card shadow-lux" style="padding:15px;border-top:5px solid var(--pink);">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:15px;flex-wrap:wrap;gap:10px;">
+            <h4 id="att-current-week-title" style="color:var(--pink);margin:0;">ĐANG XEM: TUẦN ...</h4>
+            <div style="display:flex;gap:5px;">
+              <button class="btn-royal" style="width:auto;padding:6px 12px;font-size:11px;background:#673AB7;border-radius:8px;" onclick="window.openQRScanner()">QUÉT QR</button>
+              <button id="btn-lock-session" class="btn-royal hidden" style="width:auto;padding:6px 12px;font-size:11px;background:#FF9800;border-radius:8px;" onclick="window.toggleSessionLock()">CHỐT SỔ</button>
+              <button id="btn-delete-session" class="btn-royal hidden" style="width:auto;padding:6px 12px;font-size:11px;background:#dc3545;border-radius:8px;" onclick="window.deleteCurrentWeek()">XÓA</button>
+            </div>
+          </div>
+          <div class="scroll-x"><table class="master-table" style="width:100%;"><tbody id="attendance-body"></tbody></table></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB: CÀI ĐẶT -->
+    <div id="tab-settings" class="tab-pane hidden">
+      <h3 class="title-pink">CÀI ĐẶT</h3>
+      <div class="card shadow-lux" style="display:flex;justify-content:space-between;align-items:center;border-left:4px solid var(--text);">
+        <span style="font-weight:bold;">Chế Độ Tối:</span>
+        <label class="switch">
+          <input type="checkbox" id="dark-mode-toggle" onchange="toggleDarkMode(this)">
+          <span class="slider round"></span>
+        </label>
+      </div>
+      <div id="admin-security-zone" class="hidden" style="margin-top:20px;">
+        <h4 style="color:#FF9800;margin-bottom:10px;">BẢO MẬT &amp; HỆ THỐNG</h4>
+        <div class="card shadow-lux" style="display:flex;justify-content:space-between;align-items:center;border-left:4px solid #FF9800;background:rgba(255,152,0,0.1);">
+          <span style="font-weight:bold;color:#FF9800;">Bật/Tắt Bảo Trì:</span>
+          <label class="switch">
+            <input type="checkbox" id="maintenance-toggle" onchange="toggleMaintenanceMode(this)">
+            <span class="slider round"></span>
+          </label>
+        </div>
+      </div>
+
+      <!-- ============ MÀU PHỤNG VỤ (Công Giáo) ============ -->
+      <div id="liturgy-theme-zone" style="margin-top:20px;">
+        <h4 style="color:var(--pink);margin-bottom:10px;">🕊️ MÀU PHỤNG VỤ</h4>
+        <div class="card shadow-lux" style="border-left:4px solid var(--pink);">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+            <div>
+              <div style="font-weight:bold;">Tự động theo mùa</div>
+              <small style="color:var(--text-light);">Chay tím · Phục Sinh trắng · Thường niên xanh · Lễ Chúa Thánh Thần đỏ · Hồng ngày Vui</small>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="liturgy-auto-toggle">
+              <span class="slider round"></span>
+            </label>
+          </div>
+          <div id="liturgy-manual-zone">
+            <div style="font-size:12px;color:var(--text-light);margin-bottom:8px;">Chọn màu bằng tay:</div>
+            <div class="liturgy-swatches" role="radiogroup" aria-label="Màu phụng vụ">
+              <button type="button" class="lit-swatch" data-liturgy="pink"   style="--sw:#ff4d94" title="Hồng (mặc định)"></button>
+              <button type="button" class="lit-swatch" data-liturgy="white"  style="--sw:#e5c76b" title="Trắng / Vàng — Giáng Sinh · Phục Sinh"></button>
+              <button type="button" class="lit-swatch" data-liturgy="green"  style="--sw:#2e7d5b" title="Xanh — Mùa Thường Niên"></button>
+              <button type="button" class="lit-swatch" data-liturgy="violet" style="--sw:#6a3b8a" title="Tím — Mùa Vọng · Mùa Chay"></button>
+              <button type="button" class="lit-swatch" data-liturgy="red"    style="--sw:#c62828" title="Đỏ — Lễ Chúa Thánh Thần · Tử Đạo"></button>
+              <button type="button" class="lit-swatch" data-liturgy="rose"   style="--sw:#e77aa8" title="Hồng phụng vụ — CN Vui (Gaudete · Laetare)"></button>
+            </div>
+            <div id="liturgy-current-lbl" style="font-size:12px;color:var(--text-light);margin-top:10px;text-align:center;"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB: BẢO MẬT & DỮ LIỆU (chỉ Admin) -->
+    <div id="tab-pincenter" class="tab-pane hidden">
+      <h3 class="title-pink" style="display:flex;align-items:center;gap:8px;">
+        <span>🔐</span> BẢO MẬT &amp; DỮ LIỆU
+      </h3>
+      <p style="font-size:13px;color:var(--text-light);margin-bottom:16px;">
+        Nơi Boss quản lý mọi mã PIN &amp; mật khẩu quan trọng của hệ thống. Chỉ Admin nhìn thấy tab này.
+      </p>
+
+      <!-- Card 1: PIN Admin hệ thống (Xóa dữ liệu / Bảo trì) -->
+      <div class="card shadow-lux" style="border-left:5px solid #673AB7;margin-bottom:16px;">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
+          <span style="font-size:28px;">🛡️</span>
+          <div>
+            <h4 style="color:#673AB7;margin:0;">PIN ADMIN HỆ THỐNG</h4>
+            <small style="color:var(--text-light);">Dùng cho Bảo trì, Xóa dữ liệu và các thao tác cực kỳ nguy hiểm.</small>
+          </div>
+        </div>
+        <div id="pinc-admin-pin-view" style="background:var(--soft);padding:12px 14px;border-radius:12px;margin:10px 0;display:flex;justify-content:space-between;align-items:center;gap:10px;">
+          <div>
+            <div style="font-size:11px;color:var(--text-light);font-weight:bold;letter-spacing:1px;">PIN HIỆN TẠI</div>
+            <div id="pinc-admin-pin-value" style="font-family:'Courier New',monospace;font-size:22px;font-weight:900;letter-spacing:4px;color:#673AB7;">••••••••</div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:4px;">
+            <button id="pinc-admin-pin-eye" onclick="window.togglePinAdminReveal()" style="background:#673AB7;color:#fff;border:none;padding:8px 14px;border-radius:10px;font-weight:bold;cursor:pointer;">HIỆN</button>
+            <button onclick="window.dmCopySecret('pin')" style="background:var(--card);color:var(--text);border:1px solid var(--border);padding:8px 14px;border-radius:10px;font-weight:bold;cursor:pointer;font-size:12px;">COPY</button>
+          </div>
+        </div>
+        <button class="btn-royal" style="background:#673AB7;" onclick="window.openChangePinModal()">ĐỔI PIN ADMIN</button>
+        <p style="font-size:11px;color:var(--text-light);margin-top:8px;text-align:center;">PIN tự động ẩn khi rời tab 🤫</p>
+      </div>
+
+      <!-- Card 2: Kho mật khẩu (chỉ Admin) -->
+      <div class="card shadow-lux" style="border-left:5px solid #E91E63;margin-bottom:16px;">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
+          <span style="font-size:28px;">🗝️</span>
+          <div>
+            <h4 style="color:#E91E63;margin:0;">KHO MẬT KHẨU CỦA BOSS</h4>
+            <small style="color:var(--text-light);">Danh sách mật khẩu quan trọng để phòng khi Boss lỡ quên. Chỉ Boss thấy.</small>
+          </div>
+        </div>
+        <div id="pinc-vault-list" style="display:flex;flex-direction:column;gap:10px;margin-top:10px;"></div>
+        <button class="btn-royal" style="background:#E91E63;margin-top:10px;" onclick="window.openAdminPasswordModal()">ĐỔI MẬT KHẨU ADMIN</button>
+      </div>
+
+      <!-- ================= DỮ LIỆU HỆ THỐNG ================= -->
+      <h3 class="title-pink" style="display:flex;align-items:center;gap:8px;margin-top:24px;">
+        <span>🗄️</span> DỮ LIỆU HỆ THỐNG
+      </h3>
+      <p style="font-size:13px;color:var(--text-light);margin-bottom:16px;">
+        Xem thống kê, sao lưu – phục hồi và dọn dẹp dữ liệu.
+      </p>
+
+      <!-- Thống kê -->
+      <div class="card shadow-lux" style="margin-bottom:16px;">
+        <h4 style="color:var(--pink);margin-bottom:10px;">📊 THỐNG KÊ NHANH</h4>
+        <div id="dm-stats" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:8px;">
+          <div class="skeleton-box" style="height:56px;border-radius:12px;"></div>
+          <div class="skeleton-box" style="height:56px;border-radius:12px;"></div>
+          <div class="skeleton-box" style="height:56px;border-radius:12px;"></div>
+        </div>
+      </div>
+
+      <!-- Sao lưu / xuất -->
+      <div class="card shadow-lux" style="margin-bottom:16px;">
+        <h4 style="color:#1877F2;margin-bottom:10px;">💾 SAO LƯU &amp; XUẤT</h4>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn-royal" style="width:auto;flex:1;min-width:130px;padding:12px;font-size:13px;background:#1877F2;" onclick="window.dmBackupNow()">SAO LƯU NGAY</button>
+          <button class="btn-royal" style="width:auto;flex:1;min-width:130px;padding:12px;font-size:13px;background:#4CAF50;" onclick="window.exportAllData()">XUẤT FILE JSON</button>
+          <button class="btn-royal" style="width:auto;flex:1;min-width:130px;padding:12px;font-size:13px;background:#7b3fe4;" onclick="window.dmLoadBackups()">XEM BẢN SAO LƯU</button>
+        </div>
+        <div id="dm-backup-list" style="display:none;margin-top:12px;flex-direction:column;gap:8px;"></div>
+      </div>
+
+      <!-- Dọn có chọn lọc -->
+      <div class="card shadow-lux" style="margin-bottom:16px;">
+        <h4 style="color:#FF9800;margin-bottom:6px;">🧹 DỌN DẸP CÓ CHỌN LỌC</h4>
+        <p style="font-size:12px;color:var(--text-light);margin-bottom:10px;">Mỗi lần dọn đều được sao lưu trước khi xoá.</p>
+        <div id="dm-clean-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;"></div>
+      </div>
+
+      <!-- Vùng nguy hiểm -->
+      <div class="card shadow-lux" style="border:2px solid #dc3545;background:rgba(220,53,69,0.06);">
+        <h4 style="color:#dc3545;margin-bottom:6px;">☢️ VÙNG NGUY HIỂM</h4>
+        <p style="font-size:12px;color:var(--text-light);margin-bottom:10px;">Xoá sạch toàn bộ dữ liệu hệ thống (có thể phục hồi từ bản sao lưu). Cần PIN quản trị.</p>
+        <button class="btn-royal" style="background:#dc3545;" onclick="window.openClearDataAuth()">XOÁ TOÀN BỘ DỮ LIỆU</button>
+      </div>
+    </div>
+
+  </main>
+
+
+
+  <!-- LỚP PHỦ CHẶN THAO TÁC KHI MỞ MENU -->
+  <div id="sidebar-backdrop" onclick="toggleSidebar(false)" aria-hidden="true"></div>
+
+  <!-- SIDEBAR MENU -->
+  <aside id="sidebar" class="sidebar-right" aria-hidden="true" aria-label="Menu chính">
+    <div class="side-head" style="padding:20px;font-weight:bold;font-size:18px;color:var(--pink);display:flex;justify-content:space-between;border-bottom:1px solid var(--border);">
+      <span>MENU</span>
+      <button onclick="toggleSidebar(false)" style="background:none;border:none;font-size:20px;cursor:pointer;color:var(--text);">&#10005;</button>
+    </div>
+    <nav class="side-nav">
+      <button id="nav-myprofile" class="nav-btn hidden" onclick="switchTab('myprofile')" style="color:#FF9800;border-color:#FF9800;">Trang Cá Nhân</button>
+      <button id="nav-connect" class="nav-btn hidden" onclick="switchTab('connect')" style="color:#1877F2;border-color:#1877F2;">Tìm Bạn &amp; Kết Nối</button>
+      <button id="nav-chat" class="nav-btn hidden" onclick="switchTab('chat')">Góc chém gió <span id="menu-noti-dot" class="noti-dot hidden"></span></button>
+      <button id="nav-personal" class="nav-btn hidden" onclick="switchTab('personal')">Kết quả Cá nhân</button>
+      <button id="nav-manage" class="nav-btn hidden" onclick="switchTab('manage')">Sổ điểm tổng</button>
+  <button id="nav-attendance" class="nav-btn hidden" onclick="switchTab('attendance')">Điểm danh lớp</button>
+  <button id="nav-payments" class="nav-btn hidden" onclick="switchTab('payments')">Đóng tiền</button>
+  <button id="nav-rules" class="nav-btn hidden" onclick="switchTab('rules')">Thông báo <span id="rules-noti-dot" class="noti-dot blink-warn hidden"></span></button>
+      <button id="nav-ai" class="nav-btn hidden" onclick="switchTab('ai')" style="color:#00A99D;border-color:#00A99D;">Hỏi Đáp AI</button>
+      <button id="nav-tracking" class="nav-btn hidden" onclick="switchTab('tracking')">Theo dõi</button>
+      <button id="nav-users" class="nav-btn hidden" onclick="switchTab('users')">Tài khoản</button>
+      <button id="nav-branding" class="nav-btn hidden" onclick="switchTab('branding')">Giao diện</button>
+      <button id="nav-settings" class="nav-btn hidden" onclick="switchTab('settings')">Cài đặt</button>
+      <button id="nav-pincenter" class="nav-btn hidden" onclick="switchTab('pincenter')" style="color:#673AB7;border-color:#673AB7;">🔐 Bảo mật &amp; Dữ liệu</button>
+      <button class="nav-btn" onclick="handleLogout()">Thoát</button>
+    </nav>
+  </aside>
+</div>
+
+<!-- ===== MODALS ===== -->
+
+<!-- XEM HỒ SƠ -->
+<div id="user-profile-modal" class="hidden overlay-dark flex-center" style="padding:15px;">
+  <div class="modal-box shadow-lux fade-in" style="width:100%;max-width:350px;padding:30px 20px;position:relative;">
+    <button onclick="toggleModal('user-profile-modal',false)" style="position:absolute;top:15px;right:15px;background:none;border:none;font-size:20px;color:var(--text-light);cursor:pointer;">&#10005;</button>
+    <div style="text-align:center;margin-bottom:15px;">
+      <img id="profile-avatar" class="hidden" style="width:110px;height:110px;border-radius:50%;object-fit:cover;margin:0 auto;border:4px solid var(--soft);box-shadow:0 5px 15px rgba(0,0,0,0.1);cursor:pointer;" onclick="viewFullAvatar()">
+    </div>
+    <h2 id="profile-name" style="color:var(--pink);margin-bottom:5px;font-weight:900;">...</h2>
+    <p id="profile-birthyear" style="color:#FF9800;font-weight:bold;font-size:12px;margin-bottom:5px;"></p>
+    <p id="profile-id" style="color:var(--text-light);font-weight:bold;font-size:13px;margin-bottom:10px;">...</p>
+    <p id="profile-quote" class="hidden" style="color:var(--pink);font-size:13px;font-weight:bold;font-style:italic;margin-bottom:10px;word-break:break-word;"></p>
+    <p id="profile-bio" style="color:var(--text);font-size:13px;margin-bottom:15px;padding:10px;background:var(--bg);border-radius:10px;word-break:break-word;">...</p>
+    <div id="profile-cohort" class="hidden" style="background:var(--soft);padding:5px 15px;border-radius:20px;font-size:12px;font-weight:bold;color:var(--pink);margin-bottom:20px;"></div>
+    <div style="display:flex;flex-direction:column;gap:10px;">
+      <button id="profile-self-edit-btn" class="btn-royal hidden" style="background:#9C27B0;" onclick="openSelfEdit()">SỬA HỒ SƠ</button>
+      <button id="profile-friend-btn" class="btn-royal hidden">KẾT BẠN</button>
+      <button id="profile-chat-btn" class="btn-royal hidden" style="background:#4CAF50;">NHẮN TIN</button>
+    </div>
+  </div>
+</div>
+
+<!-- SỬA HỒ SƠ CÁ NHÂN -->
+<div id="self-edit-modal" class="hidden overlay-dark flex-center">
+  <div class="modal-box shadow-lux fade-in">
+    <h3 class="title-pink">SỬA HỒ SƠ</h3>
+    <input type="number" id="self-birthyear" placeholder="Năm sinh (VD: 2009)">
+    <textarea id="self-quote" rows="2" placeholder="Câu nói yêu thích..."></textarea>
+    <textarea id="self-bio" rows="2" placeholder="Tiểu sử bản thân..."></textarea>
+    <button class="btn-royal" onclick="saveSelfProfile()">LƯU HỒ SƠ</button>
+    <button class="btn-text" onclick="toggleModal('self-edit-modal',false)">HỦY</button>
+  </div>
+</div>
+
+
+<!-- SỬA ĐIỂM -->
+<div id="score-modal" class="hidden overlay-dark flex-center">
+  <div class="modal-box shadow-lux fade-in">
+    <h3 class="title-pink">SỬA ĐIỂM</h3>
+    <p style="font-size:14px;font-weight:bold;margin-bottom:15px;" id="score-u-name"></p>
+    <input type="hidden" id="score-u-id">
+    <div class="grid-2">
+      <select id="score-term" onchange="loadStudentScoreIntoModal()" style="background:var(--bg);color:var(--text);">
+        <option value="1">HK I</option>
+        <option value="2">HK II</option>
+      </select>
+      <select id="score-conduct" style="background:var(--bg);color:var(--text);">
+        <option value="Tốt">H.Kiểm: Tốt</option>
+        <option value="Khá">H.Kiểm: Khá</option>
+        <option value="TB">H.Kiểm: TB</option>
+        <option value="Yếu">H.Kiểm: Yếu</option>
+      </select>
+    </div>
+    <div class="grid-4" style="margin-top:10px;">
+      <input type="number" id="score-m" placeholder="M" min="0" max="10" step="0.1">
+      <input type="number" id="score-15p" placeholder="15p" min="0" max="10" step="0.1">
+      <input type="number" id="score-1t" placeholder="1T" min="0" max="10" step="0.1">
+      <input type="number" id="score-thi" placeholder="Thi" min="0" max="10" step="0.1">
+    </div>
+    <button class="btn-royal" onclick="confirmSaveScore()">LƯU ĐIỂM</button>
+    <button class="btn-text" onclick="toggleModal('score-modal',false)">HỦY</button>
+  </div>
+</div>
+
+<!-- XEM ẢNH FULL -->
+<div id="avatar-viewer-modal" class="hidden overlay-dark flex-center" onclick="toggleModal('avatar-viewer-modal',false)">
+  <div class="modal-box viewer-box fade-in" onclick="event.stopPropagation()">
+    <img id="full-avatar-img">
+  </div>
+</div>
+
+<!-- SOẠN PHẢN HỒI HỖ TRỢ -->
+<div id="reply-support-modal" class="hidden overlay-dark flex-center" style="z-index:100000;">
+  <div class="modal-box shadow-lux fade-in" style="border-top:6px solid #FF9800;padding:30px 20px;border-radius:25px;">
+    <div style="font-size:50px;margin-bottom:15px;">✍️</div>
+    <h3 style="color:#FF9800;font-weight:900;letter-spacing:1px;margin-bottom:5px;">SOẠN PHẢN HỒI</h3>
+    <p style="font-size:14px;color:var(--text);margin-bottom:20px;">Đang giải quyết cho: <b id="reply-u-name" style="color:var(--pink);">...</b></p>
+    <input type="hidden" id="reply-req-key">
+    <input type="hidden" id="reply-secret">
+    <textarea id="reply-reason-input" rows="4" placeholder="Nhập câu trả lời của Boss (VD: Mật khẩu mới của em là 123456)" style="border:1px solid #FF9800;border-radius:15px;padding:12px;margin-bottom:20px;background:rgba(255,152,0,0.05);color:var(--text);outline:none;width:100%;box-sizing:border-box;"></textarea>
+    <button class="btn-royal" style="background:#FF9800;border-radius:15px;" onclick="window.confirmReplySupport()">GỬI PHẢN HỒI</button>
+    <button class="btn-text" onclick="window.toggleModal('reply-support-modal',false)" style="margin-top:10px;font-weight:bold;">HỦY BỎ</button>
+  </div>
+</div>
+
+<!-- KHÓA TÀI KHOẢN -->
+<div id="lock-reason-modal" class="hidden overlay-dark flex-center" style="z-index:100000;">
+  <div class="modal-box shadow-lux fade-in" style="border-top:6px solid #FF9800;padding:30px 20px;border-radius:25px;">
+    <div style="font-size:50px;margin-bottom:15px;">🔒</div>
+    <h3 style="color:#FF9800;font-weight:900;letter-spacing:1px;margin-bottom:5px;">KHÓA TÀI KHOẢN</h3>
+    <p style="font-size:15px;font-weight:bold;margin-bottom:20px;color:var(--text);" id="lock-u-name">...</p>
+    <input type="hidden" id="lock-u-id">
+    <textarea id="lock-reason-input" rows="3" placeholder="Nhập lý do khóa..." style="border:1px solid #FF9800;border-radius:15px;padding:12px;margin-bottom:20px;background:rgba(255,152,0,0.05);color:var(--text);outline:none;"></textarea>
+    <button class="btn-royal" style="background:#FF9800;border-radius:15px;" onclick="confirmLockUser()">TIẾN HÀNH KHÓA</button>
+    <button class="btn-text" onclick="toggleModal('lock-reason-modal',false)" style="margin-top:10px;font-weight:bold;">HỦY BỎ</button>
+  </div>
+</div>
+
+<!-- XÓA TÀI KHOẢN -->
+<div id="delete-reason-modal" class="hidden overlay-dark flex-center" style="z-index:100000;">
+  <div class="modal-box shadow-lux fade-in" style="border-top:6px solid #dc3545;padding:30px 20px;border-radius:25px;">
+    <div style="font-size:50px;margin-bottom:15px;">🗑️</div>
+    <h3 style="color:#dc3545;font-weight:900;letter-spacing:1px;margin-bottom:5px;">XÓA TÀI KHOẢN</h3>
+    <p style="font-size:15px;font-weight:bold;margin-bottom:20px;color:var(--text);" id="delete-u-name">...</p>
+    <input type="hidden" id="delete-u-id">
+    <textarea id="delete-reason-input" rows="3" placeholder="Lý do xóa vĩnh viễn..." style="border:1px solid #dc3545;border-radius:15px;padding:12px;margin-bottom:20px;background:rgba(220,53,69,0.05);color:var(--text);outline:none;"></textarea>
+    <button class="btn-royal" style="background:#dc3545;border-radius:15px;" onclick="confirmDeleteUser()">XÓA VĨNH VIỄN</button>
+    <button class="btn-text" onclick="toggleModal('delete-reason-modal',false)" style="margin-top:10px;font-weight:bold;">HỦY BỎ</button>
+  </div>
+</div>
+
+<!-- SỬA USER -->
+<div id="edit-user-modal" class="hidden overlay-dark flex-center">
+  <div class="modal-box shadow-lux fade-in">
+    <h3 class="title-pink">Sửa: <span id="edit-u-name"></span></h3>
+    <input type="hidden" id="edit-u-old-id">
+    <input type="hidden" id="edit-u-old-pass">
+    <input type="text" id="edit-u-new-id" placeholder="ID (Không thể đổi)" disabled style="opacity:0.6;">
+    <input type="password" id="edit-u-pass" placeholder="Mật khẩu mới (tối thiểu 6 ký tự)">
+    <button class="btn-royal" onclick="saveUserEdit()">LƯU</button>
+    <button class="btn-text" onclick="toggleModal('edit-user-modal',false)">HỦY</button>
+  </div>
+</div>
+
+<!-- PIN BẢO MẬT -->
+<div id="clear-auth-modal" class="hidden overlay-dark flex-center">
+  <div class="modal-box shadow-lux fade-in">
+    <h3>MÃ PIN BẢO MẬT</h3>
+    <input type="password" id="clear-pin-input" placeholder="Nhập PIN">
+    <button class="btn-royal" style="background:#dc3545;" onclick="verifyClearPin()">XÁC NHẬN</button>
+    <button class="btn-text" onclick="toggleModal('clear-auth-modal',false)">HỦY</button>
+  </div>
+</div>
+
+<!-- QUẢN LÝ HỆ THỐNG -->
+<div id="clear-confirm-modal" class="hidden overlay-dark flex-center" style="z-index:100000;">
+  <div class="modal-box shadow-lux fade-in" style="text-align:center;padding:35px 25px;border-top:6px solid #dc3545;">
+    <div style="font-size:50px;margin-bottom:10px;">🛡️</div>
+    <h2 style="color:#dc3545;margin-bottom:12px;font-weight:900;">QUẢN LÝ HỆ THỐNG</h2>
+    <p style="font-size:14px;color:var(--text);margin-bottom:25px;line-height:1.5;">Chào Boss, hãy chọn thao tác bạn muốn thực hiện:</p>
+    <button class="btn-royal" style="background:#673AB7;margin-bottom:12px;border-radius:15px;" onclick="window.toggleModal('clear-confirm-modal',false); window.openChangePinModal();">ĐỔI MÃ PIN HỆ THỐNG</button>
+    <button class="btn-royal" style="background:#E91E63;margin-bottom:12px;border-radius:15px;" onclick="window.toggleModal('clear-confirm-modal',false); window.openAdminPasswordModal();">ĐỔI MẬT KHẨU ADMIN</button>
+    <div style="margin:15px 0;border-top:1px dashed var(--border);"></div>
+    <button class="btn-royal" style="background:#dc3545;margin-bottom:10px;" onclick="executeHardReset()">XÓA TOÀN BỘ DỮ LIỆU</button>
+    <button class="btn-text" onclick="toggleModal('clear-confirm-modal',false)">ĐÓNG LẠI</button>
+  </div>
+</div>
+
+<!-- HỖ TRỢ -->
+<div id="support-master-modal" class="hidden overlay-dark flex-center" style="z-index:99999;">
+  <div class="modal-box shadow-lux fade-in" style="padding:0;overflow:hidden;width:90%;max-width:400px;border-radius:25px;">
+    <div style="background:linear-gradient(135deg,var(--pink),#9C27B0);padding:25px 20px;color:white;position:relative;">
+      <button onclick="toggleModal('support-master-modal',false)" style="position:absolute;top:15px;right:15px;background:transparent;border:none;color:white;font-size:20px;cursor:pointer;">&#10005;</button>
+      <h3 style="margin:0;font-weight:900;font-size:20px;">TRUNG TÂM HỖ TRỢ</h3>
+    </div>
+    <div style="padding:25px 20px;">
+      <div id="support-step-1">
+        <button class="btn-royal" style="background:#1877F2;margin-bottom:12px;" onclick="showSupportStep('em xin LẠI-id')">EM QUÊN ID</button>
+        <button class="btn-royal" style="background:#FF9800;margin-bottom:20px;" onclick="showSupportStep('em xin LẠI mk')">EM QUÊN MẬT KHẨU</button>
+        <button class="btn-royal" style="background:#4CAF50;" onclick="showSupportStep('check-status')">TRA CỨU PHẢN HỒI</button>
+      </div>
+      <div id="support-step-2" class="hidden">
+        <h4 id="support-dynamic-title" style="color:var(--pink);margin-bottom:20px;">...</h4>
+        <input type="hidden" id="support-type-hidden">
+        <input type="text" id="support-fullname" placeholder="Họ Tên thật">
+        <input type="password" id="support-secret" placeholder="Tạo Mã Bí Mật (để tra cứu)">
+        <button class="btn-royal" onclick="submitSupportRequest()">GỬI YÊU CẦU</button>
+        <button class="btn-text" onclick="showSupportStep('menu')">QUAY LẠI</button>
+      </div>
+      <div id="support-step-3" class="hidden">
+        <h4 style="color:#4CAF50;margin-bottom:20px;">KẾT QUẢ TRA CỨU</h4>
+        <input type="text" id="check-fullname" placeholder="Họ Tên đã gửi">
+        <input type="password" id="check-secret" placeholder="Mã Bí Mật đã tạo">
+        <button class="btn-royal" style="background:#4CAF50;" onclick="checkSupportReply()">XEM</button>
+        <button class="btn-text" onclick="showSupportStep('menu')">QUAY LẠI</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ĐỔI MẬT KHẨU ADMIN (bảo mật 2 lớp - giữ tương thích) -->
+<div id="admin-pass-auth-modal" class="hidden overlay-dark flex-center">
+  <div class="modal-box shadow-lux fade-in">
+    <h3 style="color:var(--pink);">BẢO MẬT 2 LỚP</h3>
+    <input type="password" id="admin-pass-pin" placeholder="Mã PIN">
+    <button class="btn-royal" onclick="verifyAdminPassPin()">XÁC NHẬN PIN</button>
+    <button class="btn-text" onclick="toggleModal('admin-pass-auth-modal',false)">HỦY</button>
+  </div>
+</div>
+<div id="admin-pass-edit-modal" class="hidden overlay-dark flex-center">
+  <div class="modal-box shadow-lux fade-in">
+    <h3 style="color:var(--pink);">ĐỔI MẬT KHẨU BOSS</h3>
+    <input type="password" id="old-admin-pass" placeholder="Mật khẩu cũ">
+    <input type="password" id="new-admin-pass" placeholder="Mật khẩu MỚI">
+    <button class="btn-royal" onclick="changeAdminPass()">LƯU</button>
+    <button class="btn-text" onclick="toggleModal('admin-pass-edit-modal',false)">HỦY</button>
+  </div>
+</div>
+
+<!-- FILE INPUTS ẨN -->
+<input type="file" id="user-file" class="hidden" accept="image/*" onchange="uploadUserAvt()">
+<input type="file" id="chat-img-file" class="hidden" accept="image/*" onchange="uploadChatImage()">
+
+
+<!-- CUSTOM ALERT -->
+<div id="custom-alert-modal" class="hidden overlay-dark flex-center" style="z-index:100000;" onclick="if(event.target===this) toggleModal('custom-alert-modal',false)">
+  <div class="modal-box shadow-lux fade-in" style="text-align:center;padding:40px 25px;border-top:6px solid #00e676;">
+    <div id="custom-alert-icon" style="font-size:70px;margin-bottom:20px;">✅</div>
+    <h2 id="custom-alert-title" style="color:#00e676;margin-bottom:12px;font-weight:900;letter-spacing:1px;">THÀNH CÔNG</h2>
+    <p id="custom-alert-message" style="font-size:16px;color:var(--text);margin-bottom:30px;line-height:1.6;font-weight:500;"></p>
+    <button class="btn-royal" style="background:#00e676;border-radius:15px;" onclick="toggleModal('custom-alert-modal',false)">ĐÃ HIỂU</button>
+  </div>
+</div>
+
+<!-- CUSTOM CONFIRM -->
+<div id="custom-confirm-modal" class="hidden overlay-dark flex-center" style="z-index:100000;">
+  <div class="modal-box shadow-lux fade-in" style="text-align:center;padding:30px 25px;border-top:6px solid var(--pink);">
+    <div style="font-size:50px;margin-bottom:15px;">❓</div>
+    <h3 id="custom-confirm-title" style="color:var(--pink);margin-bottom:10px;font-weight:900;letter-spacing:1px;">XÁC NHẬN</h3>
+    <p id="custom-confirm-message" style="font-size:15px;color:var(--text);margin-bottom:25px;font-weight:500;">Bạn có chắc chắn muốn thực hiện?</p>
+    <div style="display:flex;gap:10px;justify-content:center;">
+      <button class="btn-text" onclick="window.toggleModal('custom-confirm-modal',false)" style="width:45%;background:var(--border);border-radius:15px;color:var(--text-light);font-weight:bold;">HỦY</button>
+      <button id="custom-confirm-btn" class="btn-royal" style="width:55%;background:var(--pink);border-radius:15px;">ĐỒNG Ý</button>
+    </div>
+  </div>
+</div>
+
+<!-- ĐỔI PIN -->
+<div id="change-pin-modal" class="hidden overlay-dark flex-center" style="z-index:100000;">
+  <div class="modal-box shadow-lux fade-in" style="border-top:6px solid #673AB7;padding:30px 20px;">
+    <div style="font-size:50px;margin-bottom:15px;">🔑</div>
+    <h3 style="color:#673AB7;font-weight:900;">ĐỔI MÃ PIN BOSS</h3>
+    <p style="font-size:13px;color:var(--text-light);margin-bottom:20px;">Mã PIN mới dùng cho Bảo trì &amp; Xóa dữ liệu.</p>
+    <input type="password" id="old-clear-pin-input" placeholder="Nhập PIN hiện tại" style="text-align:center;font-size:18px;border:2px solid #673AB7;">
+    <input type="password" id="new-clear-pin-input" placeholder="Nhập PIN mới" style="text-align:center;font-size:18px;border:2px solid #673AB7;">
+    <input type="password" id="confirm-clear-pin-input" placeholder="Nhập lại PIN mới" style="text-align:center;font-size:18px;border:2px solid #673AB7;">
+    <button class="btn-royal" style="background:#673AB7;margin-bottom:10px;" onclick="window.saveNewClearPin()">CẬP NHẬT</button>
+    <button class="btn-text" onclick="toggleModal('change-pin-modal',false)">HỦY</button>
+  </div>
+</div>
+
+<!-- ĐỔI MẬT KHẨU ADMIN MỚI -->
+<div id="admin-password-modal" class="hidden overlay-dark flex-center" style="z-index:100000;">
+  <div class="modal-box shadow-lux fade-in" style="border-top:6px solid #E91E63;padding:30px 20px;border-radius:25px;">
+    <div style="font-size:50px;margin-bottom:15px;">👤</div>
+    <h3 style="color:#E91E63;font-weight:900;">ĐỔI MẬT KHẨU ADMIN</h3>
+    <p style="font-size:13px;color:var(--text-light);margin-bottom:20px;">Mật khẩu này dùng để đăng nhập vào hệ thống.</p>
+    <input type="password" id="admin-old-pass" placeholder="Mật khẩu hiện tại" style="border:1px solid #E91E63;border-radius:15px;">
+    <input type="password" id="admin-new-pass" placeholder="Mật khẩu mới (ít nhất 6 ký tự)" style="border:1px solid #E91E63;border-radius:15px;">
+    <input type="password" id="admin-new-pass2" placeholder="Nhập lại mật khẩu mới" style="border:1px solid #E91E63;border-radius:15px;">
+    <button class="btn-royal" style="background:#E91E63;margin-top:10px;" onclick="window.confirmChangeAdminPassword()">CẬP NHẬT</button>
+    <button class="btn-text" onclick="toggleModal('admin-password-modal',false)" style="margin-top:10px;font-weight:bold;">HỦY BỎ</button>
+  </div>
+</div>
+
+<!-- GỬI CẢNH CÁO CHO HỌC SINH -->
+<div id="warn-student-modal" class="hidden overlay-dark flex-center" style="z-index:100001;">
+  <div class="modal-box shadow-lux fade-in" style="border-top:6px solid #dc3545;padding:26px 20px;">
+    <div style="font-size:44px;margin-bottom:10px;">⚠️</div>
+    <h3 style="color:#dc3545;font-weight:900;">GỬI CẢNH CÁO</h3>
+    <p style="font-size:13px;color:var(--text-light);margin-bottom:14px;">Cảnh cáo gửi riêng tới: <b id="warn-target-name" style="color:var(--pink);">...</b></p>
+    <textarea id="warn-message-input" rows="4" placeholder="Nội dung cảnh cáo (em sẽ thấy trong tab Thông báo của mình)..." style="width:100%;padding:12px;border:2px solid #dc3545;border-radius:12px;font-family:inherit;font-size:14px;background:var(--bg);color:var(--text);resize:vertical;"></textarea>
+    <button class="btn-royal" style="background:#dc3545;margin-top:12px;" onclick="window.sendWarnToStudent()">GỬI CẢNH CÁO</button>
+    <button class="btn-text" onclick="toggleModal('warn-student-modal',false)" style="margin-top:8px;">HỦY</button>
+  </div>
+</div>
+
+<!-- MENU TIN NHẮN (REACTION) -->
+<div id="msg-action-modal" class="hidden overlay-dark flex-center" style="z-index:100001;" onclick="toggleModal('msg-action-modal',false)">
+  <div class="modal-box shadow-lux fade-in" style="padding:20px;border-radius:30px;width:90%;max-width:340px;background:var(--card);display:flex;flex-direction:column;gap:15px;" onclick="event.stopPropagation()">
+    <div style="display:flex;justify-content:space-between;font-size:30px;background:var(--bg);padding:10px 15px;border-radius:20px;border:1px solid var(--border);">
+      <span style="cursor:pointer;" onclick="sendReaction('❤️')">❤️</span>
+      <span style="cursor:pointer;" onclick="sendReaction('😆')">😆</span>
+      <span style="cursor:pointer;" onclick="sendReaction('😮')">😮</span>
+      <span style="cursor:pointer;" onclick="sendReaction('😢')">😢</span>
+      <span style="cursor:pointer;" onclick="sendReaction('😡')">😡</span>
+      <span style="cursor:pointer;border-left:2px solid var(--border);padding-left:10px;" onclick="sendReaction('remove')">❌</span>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:8px;">
+      <button id="action-unsend-btn" class="btn-text" style="color:#dc3545;font-size:15px;background:rgba(220,53,69,0.1);border-radius:15px;padding:15px;font-weight:bold;">Thu hồi tin nhắn</button>
+      <button class="btn-text" style="color:var(--text);font-size:15px;background:var(--bg);border-radius:15px;padding:15px;font-weight:bold;border:1px solid var(--border);" onclick="toggleModal('msg-action-modal',false)">Trở về</button>
+    </div>
+  </div>
+</div>
+
+<!-- BIỆT DANH -->
+<div id="nickname-modal" class="hidden overlay-dark flex-center" style="z-index:100000;">
+  <div class="modal-box shadow-lux fade-in" style="border-top:6px solid var(--pink);padding:30px 20px;border-radius:25px;">
+    <div style="font-size:50px;margin-bottom:15px;">✏️</div>
+    <h3 style="color:var(--pink);font-weight:900;letter-spacing:1px;margin-bottom:5px;">ĐẶT BIỆT DANH</h3>
+    <p style="font-size:14px;color:var(--text-light);margin-bottom:20px;">Nhập biệt danh cho: <b id="nickname-target-name" style="color:var(--pink);">...</b></p>
+    <input type="text" id="nickname-input" placeholder="Ví dụ: Đệ tử ruột, Bạn thân..." style="border:2px solid var(--soft);border-radius:15px;padding:12px;margin-bottom:20px;text-align:center;outline:none;font-weight:bold;">
+    <div style="display:flex;gap:10px;justify-content:center;">
+      <button class="btn-text" onclick="window.toggleModal('nickname-modal',false)" style="width:40%;background:var(--border);border-radius:15px;font-weight:bold;">HỦY</button>
+      <button class="btn-royal" style="width:60%;border-radius:15px;" onclick="window.confirmSaveNickname()">LƯU LẠI</button>
+    </div>
+  </div>
+</div>
+
+<!-- MENU QUẢN LÝ TÀI KHOẢN -->
+<div id="user-action-modal" class="hidden overlay-dark flex-center" style="z-index:100000;">
+  <div class="modal-box shadow-lux fade-in" style="border-top:6px solid var(--pink);padding:30px 20px;border-radius:25px;position:relative;overflow:hidden;">
+    <button onclick="window.toggleModal('user-action-modal',false)" style="position:absolute;top:15px;right:15px;background:none;border:none;font-size:20px;color:var(--text-light);cursor:pointer;z-index:2;">&#10005;</button>
+    <div style="font-size:55px;margin-bottom:10px;">⚙️</div>
+    <h3 style="color:var(--pink);font-weight:900;letter-spacing:1px;margin-bottom:15px;text-transform:uppercase;">QUẢN LÝ TÀI KHOẢN</h3>
+    <div id="action-u-name" style="font-size:15px;font-weight:bold;margin-bottom:25px;color:var(--text);padding:12px;background:var(--bg);border-radius:15px;border:2px dashed var(--pink);">...</div>
+    <div style="display:flex;flex-direction:column;gap:12px;">
+      <button id="btn-action-edit" class="btn-royal" style="background:linear-gradient(135deg,#1877F2,#0d61d1);">Sửa Thông Tin / Đổi Pass</button>
+      <button id="btn-action-lock" class="btn-royal" style="background:linear-gradient(135deg,#FF9800,#F57C00);">Khóa Tài Khoản</button>
+      <button id="btn-action-delete" class="btn-royal" style="background:linear-gradient(135deg,#dc3545,#c82333);">Xóa Vĩnh Viễn</button>
+    </div>
+  </div>
+</div>
+
+<!-- ĐIỂM DANH - CHỌN TRẠNG THÁI -->
+<div id="attendance-action-modal" class="hidden overlay-dark flex-center" style="z-index:100000;">
+  <div class="modal-box shadow-lux fade-in" style="border-top:6px solid #4CAF50;padding:30px 20px;border-radius:25px;width:90%;max-width:350px;position:relative;">
+    <button onclick="window.toggleModal('attendance-action-modal',false)" style="position:absolute;top:15px;right:15px;background:none;border:none;font-size:20px;color:var(--text-light);">&#10005;</button>
+    <div style="font-size:50px;margin-bottom:10px;">🙋</div>
+    <h3 style="color:#4CAF50;font-weight:900;">ĐIỂM DANH</h3>
+    <p id="att-target-name" style="font-size:14px;font-weight:bold;margin-bottom:20px;padding:10px;background:var(--soft);border-radius:10px;border:1px dashed #4CAF50;">...</p>
+    <div style="display:flex;flex-direction:column;gap:10px;">
+      <button class="btn-royal" style="background:#4CAF50;" onclick="window.saveAttendance('co_mat')">CÓ MẶT</button>
+      <button class="btn-royal" style="background:#FF9800;" onclick="window.saveAttendance('nghi_phep')">CÓ PHÉP</button>
+      <button class="btn-royal" style="background:#dc3545;" onclick="window.saveAttendance('nghi')">KHÔNG PHÉP</button>
+      <button class="btn-text" style="color:var(--text-light);font-size:12px;margin-top:5px;" onclick="window.saveAttendance('clear')">Bỏ chọn</button>
+    </div>
+  </div>
+</div>
+
+<!-- THỐNG KÊ ĐIỂM DANH -->
+<div id="attendance-stats-modal" class="hidden overlay-dark flex-center" style="z-index:100000;">
+  <div class="modal-box shadow-lux fade-in" style="border-top:6px solid #1877F2;padding:20px;border-radius:20px;width:95%;max-width:500px;max-height:85vh;overflow-y:auto;position:relative;">
+    <button onclick="window.toggleModal('attendance-stats-modal',false)" style="position:absolute;top:15px;right:15px;background:none;border:none;font-size:20px;">&#10005;</button>
+    <h3 style="color:#1877F2;margin-bottom:15px;">THỐNG KÊ ĐIỂM DANH</h3>
+    <p style="font-size:11px;color:#888;margin-bottom:15px;">Những em vắng không phép ≥ 3 buổi sẽ bị bôi đỏ cảnh báo!</p>
+    <div id="att-stats-body"></div>
+  </div>
+</div>
+
+<!-- ====== MÁY QUÉT QR TOÀN MÀN HÌNH (STYLE NGÂN HÀNG) ====== -->
+<!-- Dùng chung cho: KẾT BẠN & ĐIỂM DANH. Chế độ được set qua window.__qrMode -->
+<div id="qr-fullscreen-scanner" class="hidden">
+  <!-- Vùng camera + viewfinder -->
+  <div id="qr-fs-camera">
+    <div id="qr-fs-reader"></div>
+    <!-- Overlay tối 4 cạnh + khung viewfinder -->
+    <div class="qr-fs-mask">
+      <div class="qr-fs-mask-row qr-fs-mask-top"></div>
+      <div class="qr-fs-mask-middle">
+        <div class="qr-fs-mask-side"></div>
+        <div class="qr-fs-viewfinder">
+          <span class="qr-corner tl"></span>
+          <span class="qr-corner tr"></span>
+          <span class="qr-corner bl"></span>
+          <span class="qr-corner br"></span>
+          <div class="qr-laser"></div>
+        </div>
+        <div class="qr-fs-mask-side"></div>
+      </div>
+      <div class="qr-fs-mask-row qr-fs-mask-bottom"></div>
+    </div>
+  </div>
+
+  <!-- Thanh trên: đóng + tiêu đề -->
+  <div id="qr-fs-topbar">
+    <button class="qr-fs-icon-btn" onclick="window.closeFullScanner()" aria-label="Đóng">
+      <i class="fas fa-arrow-left"></i>
+    </button>
+    <div id="qr-fs-title">QUÉT MÃ QR</div>
+    <button class="qr-fs-icon-btn" id="qr-fs-torch" onclick="window.toggleQRTorch()" aria-label="Đèn flash">
+      <i class="fas fa-bolt"></i>
+    </button>
+  </div>
+
+  <!-- Hướng dẫn -->
+  <div id="qr-fs-hint">Đưa mã QR vào giữa khung hình để quét</div>
+
+  <!-- Thanh dưới: gửi ảnh QR (giống app ngân hàng) -->
+  <div id="qr-fs-bottombar">
+    <button class="qr-fs-action" onclick="document.getElementById('qr-fs-file-input').click()">
+      <i class="fas fa-image"></i>
+      <span>GỬI ẢNH QR</span>
+    </button>
+  </div>
+
+  <input type="file" id="qr-fs-file-input" accept="image/*" class="hidden" onchange="window.scanQRFromImage(this.files[0])">
+</div>
+
+<!-- ====== MODAL QUÉT QR ĐIỂM DANH (STYLE CŨ) ====== -->
+<div id="qr-scanner-modal" class="hidden overlay-dark flex-center" style="z-index:100000;">
+  <div class="modal-box shadow-lux fade-in" style="border-top:6px solid #673AB7;padding:20px;border-radius:20px;width:95%;max-width:420px;position:relative;">
+    <button onclick="window.closeQRScanner()" style="position:absolute;top:12px;right:12px;background:none;border:none;font-size:20px;">&#10005;</button>
+    <h3 style="color:#673AB7;margin-bottom:12px;text-align:center;">QUÉT QR ĐIỂM DANH</h3>
+    <div id="qr-reader" style="width:100%;"></div>
+    <p style="font-size:11px;color:#888;margin-top:10px;text-align:center;">Đưa mã QR của học sinh vào khung để điểm danh tự động.</p>
+  </div>
+</div>
+
+<!-- TẠO TUẦN MỚI -->
+<div id="create-week-modal" class="hidden overlay-dark flex-center" style="z-index:100000;">
+  <div class="modal-box shadow-lux fade-in" style="border-top:6px solid #4CAF50;padding:25px 20px;border-radius:20px;width:90%;max-width:350px;position:relative;">
+    <button onclick="window.toggleModal('create-week-modal',false)" style="position:absolute;top:15px;right:15px;background:none;border:none;font-size:20px;color:var(--text-light);">&#10005;</button>
+    <h3 style="color:#4CAF50;margin-bottom:10px;font-weight:900;">TẠO TUẦN MỚI</h3>
+    <p style="font-size:12px;color:var(--text-light);margin-bottom:15px;">Nhập tên cho tuần hoặc buổi học tiếp theo:</p>
+    <input type="text" id="new-week-name-input" placeholder="VD: Tuần 5, Buổi 10..." style="border:2px solid var(--border);border-radius:10px;padding:12px;outline:none;font-weight:bold;text-align:center;color:var(--pink);font-size:16px;">
+    <div style="display:flex;gap:10px;margin-top:15px;">
+      <button class="btn-text" onclick="window.toggleModal('create-week-modal',false)" style="background:var(--border);border-radius:10px;font-weight:bold;width:40%;">HỦY</button>
+      <button class="btn-royal" style="background:#4CAF50;border-radius:10px;width:60%;" onclick="window.confirmCreateWeek()">TẠO NGAY</button>
+    </div>
+  </div>
+</div>
+
+<script src="script.js"></script>
+
+<!-- CHỐNG SAO CHÉP: chặn bôi đen / copy / chuột phải / kéo ảnh (vẫn cho phép trong ô nhập liệu) -->
+<script>
+// @ts-nocheck
+(function () {
+  var isEditable = function (t) {
+    try { return !!(t && t.closest && t.closest('input, textarea, select, [contenteditable="true"], .allow-select')); }
+    catch (e) { return false; }
+  };
+  ['copy', 'cut'].forEach(function (ev) {
+    document.addEventListener(ev, function (e) { if (!isEditable(e.target)) e.preventDefault(); }, true);
+  });
+  document.addEventListener('contextmenu', function (e) { if (!isEditable(e.target)) e.preventDefault(); }, true);
+  document.addEventListener('dragstart', function (e) { e.preventDefault(); }, true);
+  document.addEventListener('selectstart', function (e) { if (!isEditable(e.target)) e.preventDefault(); }, true);
+})();
+</script>
+
+<!-- Dọn service worker/cache cũ (không chạy trong khung xem trước) -->
+<script>
+// @ts-nocheck
+  (function () {
+    if (!("serviceWorker" in navigator)) return;
+    var h = location.hostname;
+    var inPreview = window.top !== window.self ||
+      /^(id-)?preview--/.test(h) || /lovableproject(-dev)?\.com$/.test(h) ||
+      /beta\.lovable\.dev$/.test(h) || h === "localhost" || h === "127.0.0.1";
+    if (inPreview) {
+      navigator.serviceWorker.getRegistrations().then(function (rs) {
+        rs.forEach(function (r) { r.unregister(); });
+      });
+      if (window.caches && caches.keys) {
+        caches.keys().then(function (keys) { keys.forEach(function (k) { caches.delete(k); }); });
+      }
+      return;
+    }
+    window.addEventListener("load", function () {
+      navigator.serviceWorker.register("/sw.js").catch(function (e) { console.warn("[sw]", e); });
+    });
+  })();
+</script>
+</body>
+</html>
